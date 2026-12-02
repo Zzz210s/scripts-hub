@@ -100,6 +100,14 @@ export async function run(options = {}) {
           saveState(config.stateDir, state)
         }
         const expiryNote = coupon.warnDays !== null && coupon.warnDays <= 3 ? ` · 红包 ${coupon.warnDays} 天后到期(${coupon.expiry})` : ''
+        if (coupon.action === 'status-failed') {
+          lines.push(`${account.name}:红包状态读不到(${(coupon.errors ?? []).join('; ')}),本次不兑换`)
+          hardFail += 1
+        } else if (coupon.action === 'attempts-exhausted') {
+          lines.push(`${account.name}:今天已试过 ${coupon.note ?? ''},不再兑换`)
+        } else if (coupon.action === 'quota-used') {
+          lines.push(`${account.name}:今天额度已用(${coupon.msg ?? '今日已兑换'})`)
+        }
         if (coupon.action === 'redeemed') lines.push(`${account.name}:兑了 ¥${coupon.note.replace('¥', '')} 支付红包(剩 ${coupon.after.beans} 豆)${expiryNote}`)
         else if (coupon.action === 'unconfirmed') lines.push(`${account.name}:兑换结果未确认,请看截图 ${coupon.shot}`)
         else if (coupon.action === 'not-affordable') lines.push(`${account.name}:红包 ${coupon.note},豆不够${expiryNote}`)

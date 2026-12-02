@@ -23,6 +23,10 @@ const logLine = (file, text) => {
 export async function couponStep(config, account, day, state, out) {
   const jar = parseJar(fs.readFileSync(account.cookieFile, 'utf8').trim())
   const status = await readStatus(jar)
+  if (!status.ok) {
+    logLine(out.log, `${account.id} 红包状态读取失败:${status.errors.join('; ')}`)
+    return { action: 'status-failed', held: status.held, beans: status.beans, errors: status.errors, expiry: '' }
+  }
   // 到期只看**手上真有的红包**:没持有时 expireNoticeVO 给的是卡的有效期(2027.04.09 那种),
   // 拿它算「还有几天到期」会一直显示几百天,没有意义。
   const warn = status.held > 0 ? expiryWarning(status.expiryText) : null

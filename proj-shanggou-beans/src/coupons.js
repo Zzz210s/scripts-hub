@@ -6,19 +6,31 @@ import { PAGE_TEXT } from './probe.js'
 
 export const SHOP_PAGE = 'https://air.tb.ele.me/app/conch-page/svip-foodie-page/home?pha=true&navType=4&status_bar_transparent=true&hideNavbar=1&insideWeb=1'
 
-/** 只读状态:持有张数、到期提示、豆余额、红包卡(超级吃货卡那种)。 */
+/**
+ * 只读状态:持有张数、到期提示、豆余额、红包卡(超级吃货卡那种)。
+ * 读失败时 beans/held 返回 **null**,绝不填 0 —— 「0 豆」和「读不到豆」在业务上是两件事,
+ * 2026-12-02 就因为把失败渲染成 0,差点把一次正常状态误报成「豆被扣光了」。
+ */
 export async function readStatus(jar) {
   const home = await call('mtop.alsc.svip.foodie.queryhomepage', {}, { jar })
-  const data = home.json?.data?.data ?? {}
   const balance = await langrisser(RES.balance, { jar })
   const card = await langrisser(RES.hongbaoCard, { jar })
+  const homeData = home.json?.data?.data
+  const balanceValue = balance.json?.data?.data?.[RES.balance]?.data?.[0]?.peaAccountBalance
   const cardNode = card.json?.data?.data?.[RES.hongbaoCard]?.data?.[0]
   const supply = cardNode?.supplies?.[0]
+  const homeOk = /^SUCCESS/.test(home.ret ?? '') && homeData
+  const balanceOk = Number.isFinite(Number(balanceValue))
+  const problems = []
+  if (!homeOk) problems.push(`持有数读取失败(${home.ret || '无响应'})`)
+  if (!balanceOk) problems.push(`豆余额读取失败(${balance.ret || '无响应'})`)
   return {
-    held: Number(data.couponAssert?.available ?? 0),
-    notice: data.couponAssert?.notice ?? '',
-    expiryText: data.expireNoticeVO?.text ?? '',
-    beans: Number(balance.json?.data?.data?.[RES.balance]?.data?.[0]?.peaAccountBalance ?? 0),
+    ok: homeOk && balanceOk,
+    errors: problems,
+    held: homeOk ? Number(homeData.couponAssert?.available ?? 0) : null,
+    notice: homeData?.couponAssert?.notice ?? '',
+    expiryText: homeData?.expireNoticeVO?.text ?? '',
+    beans: balanceOk ? Number(balanceValue) : null,
     card: supply
       ? {
           title: supply.title ?? '',
@@ -30,7 +42,6 @@ export async function readStatus(jar) {
           validDaysMsg: supply.validDaysMsg ?? '',
         }
       : null,
-    ok: home.ret?.startsWith('SUCCESS') || home.ret === '',
     ret: home.ret,
   }
 }
