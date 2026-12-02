@@ -9,7 +9,7 @@ import { logicalDay, formatLocal } from './clock.js'
 import { claimedToday, dayRecord, loadState, recordRun, saveState } from './state.js'
 import { sendWecom } from './notify.js'
 import { claimInPage } from './page.js'
-import { emulateMobile, injectCookies, launch, shutdown } from './cdp.js'
+import { withSession } from './session.js'
 import { couponStep } from './redeem.js'
 
 const logLine = (file, text) => {
@@ -22,24 +22,14 @@ const logLine = (file, text) => {
 /** 单账号:起浏览器 → 进页面 → 点 → 收。返回 {ok, reason, before, after, delta, clicks, captcha}。 */
 async function runAccount(config, account, day, out) {
   const shot = path.join(config.shotDir, `claim-${day}-${account.id}.png`)
-  const port = config.port
-  const { cdp, chrome } = await launch({ port, profile: account.profile, headless: config.headless })
-  try {
-    await cdp.send('Network.enable')
-    await cdp.send('Page.enable')
-    await cdp.send('Runtime.enable')
-    await emulateMobile(cdp, { longitude: config.lng, latitude: config.lat })
-    const cookieText = fs.existsSync(account.cookieFile) ? fs.readFileSync(account.cookieFile, 'utf8').trim() : ''
+  return withSession(config, account, async (cdp) => {
     const result = await claimInPage(cdp, {
       maxClicks: config.maxClicks,
       onShot: shot,
-      cookieText,
       log: (event) => logLine(out.log, `${account.id} ${JSON.stringify(event)}`),
     })
     return { ...result, shot }
-  } finally {
-    await shutdown(cdp, chrome)
-  }
+  })
 }
 
 export async function run(options = {}) {
@@ -72,14 +62,7 @@ export async function run(options = {}) {
   let hardFail = 0
   try {
     for (const account of verdict.accounts) {
-      if (!fs.existsSync(account.profile)) {
-        const hint = `${account.name}:profile 不存在(${account.profile})—— 先跑 seed 把 cookie 灌进去`
-        lines.push(hint)
-        logLine(out.log, hint)
-        hardFail += 1
-        continue
-      }
-      let result = null
+          let result = null
       try {
         result = await runAccount(config, account, day, out)
       } catch (error) {
@@ -149,31 +132,21 @@ export async function run(options = {}) {
   return { code: hardFail ? 1 : 0, text, skipped: false, hardFail, notified: worthNotifying }
 }
 
-/** seed:把导出的 cookie 灌进该账号的 profile,并验证页面能读到豆数。之后 run 不再碰 cookie 文件。 */
+/** seed:自检 cookie 文件是否还能读到豆数。cookie 文件是真源,不需要写 profile。 */
 export async function seed(cwd = process.cwd(), accountId) {
   const config = loadConfig(cwd)
   const account = config.accounts.find((one) => one.id === accountId) ?? config.accounts[0]
   if (!account) return { code: 1, text: '没有配置账号' }
   if (!fs.existsSync(account.cookieFile)) return { code: 1, text: `cookie 文件不存在:${account.cookieFile}` }
-  const jar = fs.readFileSync(account.cookieFile, 'utf8').trim()
-  const { cdp, chrome } = await launch({ port: config.port, profile: account.profile, headless: config.headless })
-  try {
-    await cdp.send('Network.enable')
-    await cdp.send('Page.enable')
-    await cdp.send('Runtime.enable')
-    const { injected, total } = await injectCookies(cdp, jar)
-    await emulateMobile(cdp, { longitude: config.lng, latitude: config.lat })
+  const { readText, readPea } = await import('./page.js')
+  const result = await withSession(config, account, async (cdp) => {
     await cdp.send('Page.navigate', { url: 'https://h5.ele.me/svip/task-list' })
-    await new Promise((resolve) => setTimeout(resolve, 6000))
-    const { readText, readPea } = await import('./page.js')
-    const pea = await readPea(cdp)
-    const text = await readText(cdp)
-    const ok = typeof pea === 'number' && !/未登录/.test(text)
-    return {
-      code: ok ? 0 : 1,
-      text: `注入 ${injected}/${total} · 豆 ${pea ?? '?'} · ${ok ? 'profile 可用' : '仍是未登录,重新导 cookie'} · ${account.profile}`,
-    }
-  } finally {
-    await shutdown(cdp, chrome)
+    await new Promise((resolve) => setTimeout(resolve, 7000))
+    return { pea: await readPea(cdp), text: await readText(cdp) }
+  })
+  const ok = typeof result.pea === 'number' && !/未登录/.test(result.text)
+  return {
+    code: ok ? 0 : 1,
+    text: `豆 ${result.pea ?? '?'} · ${ok ? 'cookie 可用' : '仍是未登录,重新导 cookie'} · ${account.cookieFile}`,
   }
 }

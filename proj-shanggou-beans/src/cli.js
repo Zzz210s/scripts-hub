@@ -1,12 +1,13 @@
 // 命令行入口。容器与宿主跑同一套:`node src/cli.js <子命令>`。
 //   run      一次完整运行(守卫 + 领取 + 通知),调度用这个
-//   seed     把导出的 cookie 灌进 profile(首次部署、cookie 失效后重灌)
+//   seed     检查 cookie 文件能否读到豆数(重导 cookie 后自检)
 //   inspect  只读:打开任务页,打印页面文本、可点按钮与豆数,不点
 //   claim    跳过守卫直接点一次,调试用
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from './config.js'
-import { launch, injectCookies, emulateMobile, sleep, shutdown } from './cdp.js'
+import { sleep } from './cdp.js'
+import { withSession } from './session.js'
 import { claimInPage, listButtons, readPea, readText, screenshot, TASK_PAGE } from './page.js'
 import { run, seed } from './run.js'
 import { probe, clickText, dumpNodesAt } from './probe.js'
@@ -18,25 +19,11 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 
 async function withBrowser(config, account, fn) {
   if (!account) throw new Error('没有可用账号:先写 secrets/accounts.json')
-  const { cdp, chrome } = await launch({ port: config.port, profile: account.profile, headless: config.headless })
-  try {
-    await cdp.send('Network.enable')
-    await cdp.send('Page.enable')
-    await cdp.send('Runtime.enable')
-    await emulateMobile(cdp, { longitude: config.lng, latitude: config.lat })
-    return await fn(cdp)
-  } finally {
-    await shutdown(cdp, chrome)
-  }
+  return withSession(config, account, fn)
 }
 
 async function inspect(config, account) {
   return withBrowser(config, account, async (cdp) => {
-    // 调试用:允许临时注入 cookie,不影响 profile 的持久登录态之外的判断
-    if (process.env.INJECT_COOKIE === '1' && fs.existsSync(account.cookieFile)) {
-      const { injected, total } = await injectCookies(cdp, fs.readFileSync(account.cookieFile, 'utf8').trim())
-      console.log(`[cookie] 注入 ${injected}/${total}`)
-    }
     await cdp.send('Page.navigate', { url: process.env.TARGET || TASK_PAGE })
     await sleep(7000)
     const text = await readText(cdp)

@@ -2,9 +2,11 @@
 // 从 src/run.js 拆出来,让调度层只负责「领豆 → 红包 → 记账 → 通知」的编排。
 import fs from 'node:fs'
 import path from 'node:path'
-import { findPayCoupons, readStatus, redeem, expiryWarning } from './coupons.js'
+import { findPayCoupons, readStatus, expiryWarning } from './coupons.js'
+import { redeem } from './click.js'
 import { parseJar } from './mtop.js'
-import { emulateMobile, launch, shutdown } from './cdp.js'
+import { withSession } from './session.js'
+import { sleep } from './cdp.js'
 
 const logLine = (file, text) => {
   try {
@@ -43,12 +45,7 @@ export async function couponStep(config, account, day, state, out) {
   }
 
   const shot = path.join(config.shotDir, `exchange-${day}-${account.id}.png`)
-  const { cdp, chrome } = await launch({ port: config.port + 1, profile: account.profile, headless: config.headless })
-  try {
-    await cdp.send('Network.enable')
-    await cdp.send('Page.enable')
-    await cdp.send('Runtime.enable')
-    await emulateMobile(cdp, { longitude: config.lng, latitude: config.lat })
+  return withSession(config, account, async (cdp) => {
     const { list, short } = await findPayCoupons(cdp)
     logLine(out.log, `${account.id} 可兑支付红包 ${list.length} 个 ${JSON.stringify(short)}`)
     if (!list.length) return { ...summary, action: 'none-available', note: '今天没有可兑支付红包' }
@@ -59,12 +56,22 @@ export async function couponStep(config, account, day, state, out) {
     }
     const target = affordable[0]
     const result = await redeem(cdp, target)
+    await sleep(2500)
     const after = await readStatus(jar)
-    const ok = after.held > status.held
-    logLine(out.log, `${account.id} 兑换 ${JSON.stringify({ target: target.text, result, heldAfter: after.held, beansAfter: after.beans, ok })}`)
-    return { ...summary, action: ok ? 'redeemed' : 'unconfirmed', note: `¥${target.amount}`, target: target.text, ok, after: { held: after.held, beans: after.beans }, shot }
-  } finally {
-    await shutdown(cdp, chrome)
-  }
+    const ok = result.ok || after.held > status.held
+    // 1006 = 今日已兑换过:不重试,今天到此为止(这个拒绝不扣豆也不发券)
+    const quotaUsed = result.msgCode === '1006'
+    logLine(out.log, `${account.id} 兑换 ${JSON.stringify({ target: target.beans, result, heldAfter: after.held, beansAfter: after.beans, ok, quotaUsed })}`)
+    return {
+      ...summary,
+      action: ok ? 'redeemed' : quotaUsed ? 'quota-used' : 'failed',
+      note: `¥${target.amount}`,
+      beans: target.beans,
+      msg: result.msgInfo ?? '',
+      ok,
+      after: { held: after.held, beans: after.beans },
+      shot,
+    }
+  }, { port: config.port + 1 })
 }
 

@@ -35,31 +35,42 @@ export async function readStatus(jar) {
   }
 }
 
-/** 页面里的支付红包卡片:「¥1满0可用支付红包499」。正则取面额与豆价,不依赖 class 名。 */
+/**
+ * 页面里的卡片自己是数据源:每张卡带 data-ltracker-datalist,里面写着
+ * supply_name=支付红包^price_pea=499^planid=...^supply_id=...。
+ * 面额(¥1/¥0.5)在卡片里是图片,textContent 取不到 —— 所以用豆价当「面额大小」的代理:
+ * 同一类红包里豆价越高,面额越大(实测 ¥1=499 豆、¥0.5=199 豆)。
+ */
 const SCAN = `(() => {
   const out = [];
-  const re = /¥\\s*([\\d.]+)\\s*满\\s*(\\d+)\\s*可用\\s*支付红包\\s*(\\d+)/;
-  const nodes = [...document.querySelectorAll('div,span,a,p,li')];
-  for (const node of nodes) {
-    const label = (node.innerText || '').trim().replace(/\\s+/g, ' ');
-    if (label.length > 60) continue;
-    const hit = re.exec(label);
-    if (!hit) continue;
+  for (const node of document.querySelectorAll('[data-ltracker-datalist]')) {
+    const raw = node.getAttribute('data-ltracker-datalist') || '';
+    // 属性长这样: supply_id=...^coupon_status=1^supply_name=支付红包^price_pea=499^planid=...
+    // 用 split 拆键值,不写正则 —— 省掉一层转义,改版时也好读。
+    const parts = {};
+    for (const segment of raw.split('^')) {
+      const eq = segment.indexOf('=');
+      if (eq > 0) parts[segment.slice(0, eq)] = segment.slice(eq + 1);
+    }
+    if (!parts.supply_name) continue;
     const r = node.getBoundingClientRect();
-    if (r.width < 20 || r.height < 12) continue;
     out.push({
-      amount: Number(hit[1]), threshold: Number(hit[2]), beans: Number(hit[3]),
-      x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
-      text: label,
+      name: parts.supply_name,
+      beans: Number(parts.price_pea || 0),
+      supplyId: parts.supply_id || '',
+      planId: parts.planid || '',
+      couponStatus: parts.coupon_status || '',
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2),
+      w: Math.round(r.width), h: Math.round(r.height),
     });
   }
-  // 同一张卡会被父子节点重复命中:按 (面额,豆价) 去重,留最外层的坐标
   const seen = new Map();
   for (const one of out) {
-    const key = one.amount + '|' + one.beans;
+    const key = one.name + '|' + one.beans + '|' + one.supplyId;
     if (!seen.has(key)) seen.set(key, one);
   }
-  return [...seen.values()].sort((a, b) => b.amount - a.amount);
+  return [...seen.values()];
 })()`
 
 const EXPIRY_DAYS = Number(process.env.SHANGGOU_EXPIRY_WARN_DAYS || 3)
@@ -81,46 +92,26 @@ export const expiryWarning = (text, now) => {
   return days === null ? null : { days, warn: days <= EXPIRY_DAYS }
 }
 
-/** 打开兑红包页、滚到底,列出可兑的支付红包(面额降序)。 */
-export async function findPayCoupons(cdp, { scrolls = 5 } = {}) {
+/** 打开兑红包页、滚到底,列出可兑的支付红包(豆价降序 = 面额降序)。 */
+export async function findPayCoupons(cdp, { scrolls = 6, only = '支付红包' } = {}) {
   await cdp.send('Page.navigate', { url: SHOP_PAGE })
   await sleep(9000)
-  for (let i = 0; i < scrolls; i += 1) {
+  const found = new Map()
+  for (let i = 0; i <= scrolls; i += 1) {
+    const batch = (await evaluate(cdp, SCAN)) ?? []
+    for (const one of batch) {
+      const key = `${one.name}|${one.beans}|${one.supplyId}`
+      if (!found.has(key)) found.set(key, one)
+    }
     await evaluate(cdp, 'window.scrollBy(0, Math.round(window.innerHeight * 0.85)); 1')
     await sleep(1600)
   }
-  const list = (await evaluate(cdp, SCAN)) ?? []
-  const text = await evaluate(cdp, PAGE_TEXT)
-  return { list, text, short: list.map((one) => `¥${one.amount}/${one.beans}豆`) }
-}
-
-/**
- * 兑一张:点卡片 → 若有二次确认就点确认 → 等结算页退回来。
- * 只点一次,不重试 —— 兑换是不可逆的写操作,重复点的代价是重复扣豆。
- */
-export async function redeem(cdp, target) {
-  const click = async (x, y) => {
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
-    }
+  const all = [...found.values()]
+  const pay = all.filter((one) => one.name === only).sort((a, b) => b.beans - a.beans)
+  return {
+    list: pay,
+    all,
+    short: pay.map((one) => `${one.name}@${one.beans}豆`),
+    others: [...new Set(all.map((one) => one.name))],
   }
-  await click(target.x, target.y)
-  await sleep(4000)
-
-  const confirm = await evaluate(cdp, `(() => {
-    const nodes = [...document.querySelectorAll('button,div,span,a')];
-    for (const node of nodes) {
-      const label = (node.innerText || '').trim();
-      if (!/^(确认兑换|确定兑换|立即兑换|确认|兑换)$/.test(label)) continue;
-      const r = node.getBoundingClientRect();
-      if (r.width < 20 || r.height < 10) continue;
-      return { label, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-    }
-    return null;
-  })()`)
-  if (confirm) {
-    await click(confirm.x, confirm.y)
-    await sleep(4000)
-  }
-  return { confirmLabel: confirm?.label ?? null, href: await evaluate(cdp, 'location.href') }
 }

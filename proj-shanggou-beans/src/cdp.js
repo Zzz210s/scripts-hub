@@ -1,6 +1,6 @@
 // CDP 薄封装:起 Chrome / 连上现有实例 / 发命令。零依赖,只用 Node 内置 WebSocket。
 // 与 tools/netease-qr-login.mjs 同源,多了 launch 与事件订阅(页面要抓 XHR 与点击结果)。
-import { spawn } from 'node:child_process'
+import { execSync, spawn } from 'node:child_process'
 import os from 'node:os'
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -44,8 +44,8 @@ export class Cdp {
 }
 
 /** 连 CDP 的 page endpoint;/json/list 里挑第一个页面目标。 */
-export async function attach(port) {
-  for (let i = 0; i < 60; i += 1) {
+export async function attach(port, { tries = 80 } = {}) {
+  for (let i = 0; i < tries; i += 1) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
       const page = list.find((one) => one.type === 'page' && one.webSocketDebuggerUrl)
@@ -81,6 +81,11 @@ export async function launch({ port = 9350, profile, headless = false, size = [4
     ...(process.env.CHROME_ARGS ? process.env.CHROME_ARGS.split(/\s+/).filter(Boolean) : []),
     'about:blank',
   ]
+  // 上一轮被强杀会留下占着同一个 profile 的 chromium:新进程起不来、CDP 永远没有端口。
+  // 只杀命令行里带这个 profile 目录的进程,不动别人的浏览器。
+  try {
+    execSync(`pkill -f -- '--user-data-dir=${dir}' || true`, { stdio: 'ignore', shell: '/bin/bash' })
+  } catch { /* 没有 pkill 就算了 */ }
   const chrome = spawn(chromePath(), args, { stdio: 'ignore' })
   const cdp = await attach(port)
   return { cdp, chrome, dir }
