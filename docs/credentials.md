@@ -53,6 +53,18 @@
 
 **没有密码类凭据**:只用扫码登录产物,不存账号密码。
 
+## 淘宝闪购吃货豆(`proj-shanggou-beans/`)
+
+| 凭据 | 文件 | 去哪拿 | 有效期与恢复 |
+| --- | --- | --- | --- |
+| 登录 cookie(每账号一份) | 服务器 `/srv/apps/automation/shanggou/secrets/cookie-<id>.txt`(权限 600) | 本机跑 `proj-shanggou-beans/scripts/windows/export-cookies.mjs`,弹窗里扫码或短信登录一次,导出即落盘 | **实测空闲一周就失效**(2026-12-02:11-25 导的 cookie 与它灌出的 profile 同时被判未登录)。失效后重新导出,再跑 `docker compose run --rm -T shanggou-run seed` 重灌 |
+| 企业微信群机器人 webhook | 服务器 `/srv/apps/automation/shanggou/secrets/wecom-webhook.txt`(权限 600) | 独立的企业微信机器人(本程序专用群与 key) | 无固定期限;把机器人移出群即失效 |
+
+**没有密码类凭据**:登录只在用户自己的浏览器里做一次,服务器只收 cookie。
+
+**登录态为什么要每天用**:session 靠活动续期,连续多天不跑就会被回收;套件定时器停摆时(见
+`docs/scheduling-convention.md`),即使不报错也等于让登录态烂掉。
+
 ## 与本仓库无关的私有文件
 
 `~/.config/automation-suite/local-paths.env` 是**路径配置**,不是凭据:它告诉 `scripts/*.sh`
