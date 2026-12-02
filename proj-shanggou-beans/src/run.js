@@ -132,13 +132,21 @@ export async function run(options = {}) {
   }
 
   const text = `淘宝闪购吃货豆 ${day}\n${lines.join('\n')}`
-  // 没有任务的日子不发消息:每天一条「没任务」会把通道刷成噪音,真出事时反而被忽略。
-  const worthNotifying = hardFail > 0 || lines.some((line) => line.includes('+'))
+  // 发消息的三条理由:有变化 / 有失败 / 当天还没发过。第三条是心跳 —— 静默会让人以为没跑。
+  // 2026-12-02 那次「没有触发」就是这么来的:程序跑了、退出码 0,只是没说话。
+  const changed = hardFail > 0 || lines.some((line) => line.includes('+'))
+  const dayState = dayRecord(state, day)
+  const pinged = dayState.__pinged === true
+  const worthNotifying = changed || (!pinged && config.dailyPing)
   if (worthNotifying && !config.dryRun) {
     const sent = await sendWecom(text, { webhookFile: config.webhookFile })
     logLine(out.log, `通知 ${sent.ok ? '已发' : `失败:${sent.error}`}`)
+    if (sent.ok) {
+      dayState.__pinged = true
+      saveState(config.stateDir, state)
+    }
   }
-  return { code: hardFail ? 1 : 0, text, skipped: false, hardFail }
+  return { code: hardFail ? 1 : 0, text, skipped: false, hardFail, notified: worthNotifying }
 }
 
 /** seed:把导出的 cookie 灌进该账号的 profile,并验证页面能读到豆数。之后 run 不再碰 cookie 文件。 */

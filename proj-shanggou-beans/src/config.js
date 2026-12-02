@@ -17,6 +17,7 @@ export const DEFAULTS = {
   accountsFile: 'secrets/accounts.json',
   pageTimeoutSec: 40,
   exchangeAttempts: 2,
+  dailyPing: true,
 }
 
 function readEnvFile(file) {
@@ -113,6 +114,8 @@ export function loadConfig(cwd = process.cwd(), { env = process.env } = {}) {
     chromePath: pick(merged, 'SHANGGOU_CHROME', ''),
     port: int(pick(merged, 'SHANGGOU_CDP_PORT', null), 9350, 1024),
     dryRun: merged.SHANGGOU_DRY_RUN === '1',
+    // 当天至少发一条:关掉就只在有变化或失败时说话
+    dailyPing: String(pick(merged, 'SHANGGOU_DAILY_PING', '1')) !== '0',
     stateDir: dir(stateDir),
     shotDir: dir(String(pick(merged, 'SHANGGOU_SHOT_DIR', DEFAULTS.shotDir))),
     secretsDir: dir(String(pick(merged, 'SHANGGOU_SECRETS_DIR', DEFAULTS.secretsDir))),
