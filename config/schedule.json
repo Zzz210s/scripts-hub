@@ -20,7 +20,7 @@
     "unit": "automation-suite",
     "times": [
       "08:00",
-      "12:00",
+      "15:00",
       "19:00"
     ],
     "persistent": true,

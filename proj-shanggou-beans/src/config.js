@@ -16,6 +16,7 @@ export const DEFAULTS = {
   webhookFile: 'secrets/wecom-webhook.txt',
   accountsFile: 'secrets/accounts.json',
   pageTimeoutSec: 40,
+  exchangeAttempts: 2,
 }
 
 function readEnvFile(file) {
@@ -106,6 +107,8 @@ export function loadConfig(cwd = process.cwd(), { env = process.env } = {}) {
     quietEnd: String(pick(merged, 'SHANGGOU_QUIET_END', DEFAULTS.quietEnd)),
     maxClicks: int(pick(merged, 'SHANGGOU_MAX_CLICKS', null), DEFAULTS.maxClicks, 1),
     pageTimeoutSec: int(pick(merged, 'SHANGGOU_PAGE_TIMEOUT_SEC', null), DEFAULTS.pageTimeoutSec, 5),
+    // 兑换一天最多试几次:08:00 与 15:00 各一次,由调度触发次数决定
+    exchangeAttempts: int(pick(merged, 'SHANGGOU_EXCHANGE_ATTEMPTS', null), DEFAULTS.exchangeAttempts, 0),
     headless: String(pick(merged, 'SHANGGOU_HEADLESS', '1')) !== '0',
     chromePath: pick(merged, 'SHANGGOU_CHROME', ''),
     port: int(pick(merged, 'SHANGGOU_CDP_PORT', null), 9350, 1024),

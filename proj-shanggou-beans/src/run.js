@@ -6,10 +6,11 @@ import { loadConfig } from './config.js'
 import { guard } from './guards.js'
 import { acquireLock, releaseLock } from './lock.js'
 import { logicalDay, formatLocal } from './clock.js'
-import { claimedToday, loadState, recordRun, saveState } from './state.js'
+import { claimedToday, dayRecord, loadState, recordRun, saveState } from './state.js'
 import { sendWecom } from './notify.js'
 import { claimInPage } from './page.js'
 import { emulateMobile, injectCookies, launch, shutdown } from './cdp.js'
+import { couponStep } from './redeem.js'
 
 const logLine = (file, text) => {
   try {
@@ -106,6 +107,24 @@ export async function run(options = {}) {
         lines.push(`${account.name}:+${result.delta} 豆(${result.before} → ${result.after})`)
       } else {
         lines.push(`${account.name}:今天没有可领的任务(豆 ${result.before ?? '?'})`)
+      }
+
+      try {
+        const coupon = await couponStep(config, account, day, state, out)
+        const key = `${account.id}:exchange`
+        if (coupon.action === 'redeemed' || coupon.action === 'unconfirmed' || coupon.action === 'none-available' || coupon.action === 'not-affordable') {
+          dayRecord(state, day)[key] = (dayRecord(state, day)[key] ?? 0) + 1
+          saveState(config.stateDir, state)
+        }
+        const expiryNote = coupon.warnDays !== null && coupon.warnDays <= 3 ? ` · 红包 ${coupon.warnDays} 天后到期(${coupon.expiry})` : ''
+        if (coupon.action === 'redeemed') lines.push(`${account.name}:兑了 ¥${coupon.note.replace('¥', '')} 支付红包(剩 ${coupon.after.beans} 豆)${expiryNote}`)
+        else if (coupon.action === 'unconfirmed') lines.push(`${account.name}:兑换结果未确认,请看截图 ${coupon.shot}`)
+        else if (coupon.action === 'not-affordable') lines.push(`${account.name}:红包 ${coupon.note},豆不够${expiryNote}`)
+        else lines.push(`${account.name}:红包 ${coupon.held} 张${coupon.held ? '(已达上限)' : '(无)'} · 豆 ${coupon.beans}${expiryNote}`)
+      } catch (error) {
+        lines.push(`${account.name}:红包检查失败 ${error?.message ?? error}`)
+        logLine(out.log, `${account.id} 红包出错:${error?.stack ?? error}`)
+        hardFail += 1
       }
     }
   } finally {

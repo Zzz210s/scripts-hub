@@ -124,7 +124,9 @@ export async function emulateMobile(cdp, { longitude, latitude } = {}) {
   if (typeof longitude === 'number' && typeof latitude === 'number') {
     // 光设坐标不够:页面要 navigator.geolocation 的权限,denied 时它会显示「无法获取位置信息」。
     try {
-      await cdp.send('Browser.grantPermissions', { origin: 'https://h5.ele.me', permissions: ['geolocation'] })
+      // 不给 origin = 对所有源授权:吃货豆的兑换页会跳到 air.tb.ele.me 的 conch 页,
+      // 只给 h5.ele.me 授权时那边会显示「无法获取位置信息」。
+      await cdp.send('Browser.grantPermissions', { permissions: ['geolocation'] })
     } catch { /* 老版本 Chrome 不支持就交给 setGeolocationOverride */ }
     await cdp.send('Emulation.setGeolocationOverride', { longitude, latitude, accuracy: 30 })
   }

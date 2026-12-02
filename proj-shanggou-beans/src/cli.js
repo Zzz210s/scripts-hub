@@ -9,6 +9,7 @@ import { loadConfig } from './config.js'
 import { launch, injectCookies, emulateMobile, sleep, shutdown } from './cdp.js'
 import { claimInPage, listButtons, readPea, readText, screenshot, TASK_PAGE } from './page.js'
 import { run, seed } from './run.js'
+import { probe, clickText, dumpNodesAt } from './probe.js'
 
 const CMD = process.argv[2] || 'run'
 const accountArg = process.argv.find((one) => one.startsWith('--account='))?.split('=')[1]
@@ -36,7 +37,7 @@ async function inspect(config, account) {
       const { injected, total } = await injectCookies(cdp, fs.readFileSync(account.cookieFile, 'utf8').trim())
       console.log(`[cookie] 注入 ${injected}/${total}`)
     }
-    await cdp.send('Page.navigate', { url: TASK_PAGE })
+    await cdp.send('Page.navigate', { url: process.env.TARGET || TASK_PAGE })
     await sleep(7000)
     const text = await readText(cdp)
     const buttons = (await listButtons(cdp)) ?? []
@@ -68,6 +69,23 @@ async function claim(config, account) {
   })
 }
 
+async function probePage(config, account) {
+  const url = process.env.TARGET
+  if (!url) throw new Error('probe 要 TARGET=<url>')
+  return withBrowser(config, account, async (cdp) => {
+    if (process.env.DUMP) {
+      const nodes = await dumpNodesAt(cdp, url, process.env.DUMP, { log: (line) => console.log(line) })
+      return nodes.length ? 0 : 1
+    }
+    if (process.env.CLICK) {
+      const { ok } = await clickText(cdp, url, process.env.CLICK, { log: (line) => console.log(line) })
+      return ok ? 0 : 1
+    }
+    await probe(cdp, url, { log: (line) => console.log(line) })
+    return 0
+  })
+}
+
 async function main() {
   const config = loadConfig(process.cwd())
   const account = config.accounts.find((one) => one.id === accountArg) ?? config.accounts[0]
@@ -82,9 +100,10 @@ async function main() {
     console.log(result.text)
     return result.code
   }
+  if (CMD === 'probe') return probePage(config, account)
   if (CMD === 'inspect') return inspect(config, account)
   if (CMD === 'claim') return claim(config, account)
-  console.error(`用法: node src/cli.js <run|seed|inspect|claim> [--account=<id>]`)
+  console.error(`用法: node src/cli.js <run|seed|inspect|claim|probe> [--account=<id>]`)
   return 2
 }
 

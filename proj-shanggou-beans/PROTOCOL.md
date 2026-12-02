@@ -74,9 +74,37 @@ token_part = _m_h5_tk 里下划线之前那段
    `Browser.grantPermissions{permissions:['geolocation']}`,否则页面显示「无法获取位置信息」。
 5. **点按钮用真输入事件**(`Input.dispatchMouseEvent`),`element.click()` 不算数。
 
-## 7. 重新量一遍(页面改版时)
+## 7. 支付红包(2026-12-02 实测)
+
+| 数据 | 接口 / resId | 字段 |
+| --- | --- | --- |
+| 持有张数、下次发放 | `mtop.alsc.svip.foodie.queryhomepage` | `couponAssert.available`、`couponAssert.notice` |
+| 红包到期 | 同上 | `expireNoticeVO.text`(持有为 0 时这里是**卡**的有效期,别当红包到期) |
+| 豆余额 | `langrisser.query` resId **1541110** | `data[0].peaAccountBalance` |
+| 红包兑换卡 | resId **1540105** | `supplies[0].amount/count/status`、顶层 `costFoodiePea`/`peaLack`/`validDaysMsg` |
+| 豆兑商品混排 | resId **1551011** | `data[].itemList[]`(餐饮爆红包、支付红包、跑腿红包同列) |
+
+兑换页(必须从「豆兑」气泡点进去,不能猜):
+`https://air.tb.ele.me/app/conch-page/svip-foodie-page/home`
+
+支付红包在页面上的样子:`¥1满0可用支付红包499` = 面额 1 元、门槛 0、499 豆。
+所以识别它只需要一条正则,不依赖任何 class 名:
+
+```
+/¥\s*([\d.]+)\s*满\s*(\d+)\s*可用\s*支付红包\s*(\d+)/
+```
+
+**写操作不要走 HTTP**:领豆的 `langrisser.act` 一定回 `100012 风控用户`(见第 5 节);兑换同理,
+所以兑换也是页面里点卡片 + 点「确认兑换」,点完再用只读接口读回 `couponAssert.available` 校验。
+
+## 8. 重新量一遍(页面改版时)
 
 ```bash
+# 0) 只看某个页面发了什么、点了什么
+docker compose -f compose.yaml run --rm -T -e TARGET="<url>" shanggou-run probe
+docker compose -f compose.yaml run --rm -T -e TARGET="<url>" -e CLICK="豆兑" shanggou-run probe
+docker compose -f compose.yaml run --rm -T -e TARGET="<url>" -e DUMP="支付红包" shanggou-run probe
+
 # 1) 页面现在发哪些请求(注入已有 cookie,不必重登)
 COOKIE_FILE=secrets/cookie-a1.txt node scripts/windows/capture-api.mjs
 
