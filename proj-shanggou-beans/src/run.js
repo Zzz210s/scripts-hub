@@ -9,7 +9,7 @@ import { logicalDay, formatLocal } from './clock.js'
 import { claimedToday, dayRecord, loadState, recordRun, saveState } from './state.js'
 import { sendWecom } from './notify.js'
 import { claimInPage } from './page.js'
-import { withSession } from './session.js'
+import { withSessionMeta } from './session.js'
 import { couponStep } from './redeem.js'
 
 const logLine = (file, text) => {
@@ -22,14 +22,16 @@ const logLine = (file, text) => {
 /** 单账号:起浏览器 → 进页面 → 点 → 收。返回 {ok, reason, before, after, delta, clicks, captcha}。 */
 async function runAccount(config, account, day, out) {
   const shot = path.join(config.shotDir, `claim-${day}-${account.id}.png`)
-  return withSession(config, account, async (cdp) => {
-    const result = await claimInPage(cdp, {
+  const { result, meta } = await withSessionMeta(config, account, async (cdp) => {
+    const claimed = await claimInPage(cdp, {
       maxClicks: config.maxClicks,
       onShot: shot,
       log: (event) => logLine(out.log, `${account.id} ${JSON.stringify(event)}`),
     })
-    return { ...result, shot }
+    return claimed
   })
+  logLine(out.log, `${account.id} 会话 ${JSON.stringify(meta)}`)
+  return { ...result, shot, session: meta }
 }
 
 /** 任务那一行只讲结果,不讲过程。 */
@@ -111,10 +113,12 @@ export async function run(options = {}) {
       if (result.reason === 'captcha' || (!result.ok && result.reason !== 'nothing-to-do')) hardFail += 1
 
       // 未登录:一行说清,别再去打红包接口(页面都读不到,读只会触发风控)
-      if (result.reason === 'not-logged-in') {
+      if (result.reason === 'not-logged-in' || result.session?.reloginNeeded) {
         lines.push(`${account.name}  未登录 · 需要重新导 cookie(${path.basename(account.cookieFile)})`)
+        hardFail += 1
         continue
       }
+      if (result.session?.repaired) lines.push(`${account.name}  profile 坏了已重建(旧的挪到 ${path.basename(result.session.graveyard ?? '')})`)
       lines.push(`${account.name}  豆 ${result.before ?? result.after ?? '?'} · ${taskText(result)}`)
 
       try {
