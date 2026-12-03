@@ -114,6 +114,8 @@ export function loadConfig(cwd = process.cwd(), { env = process.env } = {}) {
     chromePath: pick(merged, 'SHANGGOU_CHROME', ''),
     port: int(pick(merged, 'SHANGGOU_CDP_PORT', null), 9350, 1024),
     dryRun: merged.SHANGGOU_DRY_RUN === '1',
+    // 显式 `1` 才跳过安静时段:半夜做一次性真兑测试时需要
+    ignoreQuiet: merged.SHANGGOU_IGNORE_QUIET === '1',
     // 当天至少发一条:关掉就只在有变化或失败时说话
     dailyPing: String(pick(merged, 'SHANGGOU_DAILY_PING', '1')) !== '0',
     stateDir: dir(stateDir),

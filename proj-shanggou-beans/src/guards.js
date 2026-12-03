@@ -30,7 +30,7 @@ export const paused = (dir) => fs.existsSync(path.join(dir, 'paused'))
 export function guard({ config, state, day, now = new Date(), claimedToday }) {
   if (paused(config.stateDir)) return { skip: true, reason: '手动暂停(data/paused 存在)' }
   const minutes = minutesOfDay(now)
-  if (inQuietHours(minutes, config.quietStart, config.quietEnd)) {
+  if (config.ignoreQuiet === false && inQuietHours(minutes, config.quietStart, config.quietEnd)) {
     return { skip: true, reason: `安静时段 ${config.quietStart}–${config.quietEnd}` }
   }
   const busy = peerBusy(config.busyPeers, { now })

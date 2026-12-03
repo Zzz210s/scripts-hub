@@ -69,7 +69,17 @@ export async function claimInPage(cdp, { log, maxClicks = 10, onShot, cookieText
   const events = []
   const note = (event) => { events.push(event); if (log) log(event) }
 
-  await cdp.send('Page.navigate', { url: TASK_PAGE })
+  // 08:00 那轮撞上「Page.navigate 超时」(机器刚跑完别的程序):重试一次,别把一次抖动当故障
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await cdp.send('Page.navigate', { url: TASK_PAGE })
+      break
+    } catch (error) {
+      note({ event: 'navigate-retry', attempt, message: error?.message ?? String(error) })
+      if (attempt === 1) throw error
+      await sleep(3000)
+    }
+  }
   await sleep(6000)
 
   let text = await readText(cdp)

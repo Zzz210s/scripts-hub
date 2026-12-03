@@ -32,6 +32,34 @@ async function runAccount(config, account, day, out) {
   })
 }
 
+/** 任务那一行只讲结果,不讲过程。 */
+const taskText = (result) => {
+  if (result.reason === 'captcha') return '撞上人机验证,已停手'
+  if (!result.ok && result.reason && result.reason !== 'nothing-to-do') return `失败(${result.reason})`
+  if (result.delta > 0) return `+${result.delta} 豆(${result.before} → ${result.after})`
+  if (result.clicked > 0) return `点了 ${result.clicked} 次,豆数未变`
+  return '无可领任务'
+}
+
+/** 红包那一行:一句话说清「有没有、能不能兑、兑没兑」。 */
+const couponLine = (coupon) => {
+  if (coupon.action === 'status-failed') return `状态暂时读不到,本次不兑(${(coupon.errors ?? []).join('; ')})`
+  const held = coupon.held === null || coupon.held === undefined ? '?' : coupon.held
+  const beans = coupon.beans === null || coupon.beans === undefined ? '?' : coupon.beans
+  const expiry = coupon.warnDays !== null && coupon.warnDays !== undefined && coupon.warnDays <= 3
+    ? ` · ${coupon.warnDays} 天后到期` : ''
+  switch (coupon.action) {
+    case 'redeemed': return `兑了 ${coupon.note} 支付红包,剩 ${coupon.after?.beans ?? '?'} 豆${expiry}`
+    case 'quota-used': return `持有 ${held} 张 · 今天额度已用,明日再来${expiry}`
+    case 'none-available': return `持有 ${held} 张 · 货架上暂时没有支付红包(豆 ${beans})${expiry}`
+    case 'not-affordable': return `持有 ${held} 张 · 买不起(${coupon.note},豆 ${beans})${expiry}`
+    case 'attempts-exhausted': return `持有 ${held} 张 · 今天已试过 ${coupon.note ?? ''},不再兑(豆 ${beans})${expiry}`
+    case 'unconfirmed': return `兑换结果未确认,看截图 ${coupon.shot}`
+    case 'held-cap': return `持有 ${held} 张(已达上限,不兑)${expiry}`
+    default: return `持有 ${held} 张 · 豆 ${beans}${expiry}`
+  }
+}
+
 export async function run(options = {}) {
   const config = options.config ?? loadConfig(process.cwd())
   const now = options.now ?? new Date()
@@ -80,40 +108,26 @@ export async function run(options = {}) {
       saveState(config.stateDir, state)
       logLine(out.log, `${account.id} 结果 ${JSON.stringify({ ok: result.ok, reason: result.reason, clicked: result.clicked, before: result.before, after: result.after, delta: result.delta })}`)
 
-      if (result.reason === 'captcha') {
-        lines.push(`${account.name}:撞上人机验证,已停手(豆 ${result.before ?? '?'})`)
-        hardFail += 1
-      } else if (!result.ok && result.reason !== 'nothing-to-do') {
-        lines.push(`${account.name}:${result.reason ?? '未完成'}`)
-        hardFail += 1
-      } else if (result.delta > 0) {
-        lines.push(`${account.name}:+${result.delta} 豆(${result.before} → ${result.after})`)
-      } else {
-        lines.push(`${account.name}:今天没有可领的任务(豆 ${result.before ?? '?'})`)
+      if (result.reason === 'captcha' || (!result.ok && result.reason !== 'nothing-to-do')) hardFail += 1
+
+      // 未登录:一行说清,别再去打红包接口(页面都读不到,读只会触发风控)
+      if (result.reason === 'not-logged-in') {
+        lines.push(`${account.name}  未登录 · 需要重新导 cookie(${path.basename(account.cookieFile)})`)
+        continue
       }
+      lines.push(`${account.name}  豆 ${result.before ?? result.after ?? '?'} · ${taskText(result)}`)
 
       try {
         const coupon = await couponStep(config, account, day, state, out)
         const key = `${account.id}:exchange`
-        if (coupon.action === 'redeemed' || coupon.action === 'unconfirmed' || coupon.action === 'none-available' || coupon.action === 'not-affordable') {
+        if (['redeemed', 'unconfirmed', 'none-available', 'not-affordable'].includes(coupon.action)) {
           dayRecord(state, day)[key] = (dayRecord(state, day)[key] ?? 0) + 1
           saveState(config.stateDir, state)
         }
-        const expiryNote = coupon.warnDays !== null && coupon.warnDays <= 3 ? ` · 红包 ${coupon.warnDays} 天后到期(${coupon.expiry})` : ''
-        if (coupon.action === 'status-failed') {
-          lines.push(`${account.name}:红包状态读不到(${(coupon.errors ?? []).join('; ')}),本次不兑换`)
-          hardFail += 1
-        } else if (coupon.action === 'attempts-exhausted') {
-          lines.push(`${account.name}:今天已试过 ${coupon.note ?? ''},不再兑换`)
-        } else if (coupon.action === 'quota-used') {
-          lines.push(`${account.name}:今天额度已用(${coupon.msg ?? '今日已兑换'})`)
-        }
-        if (coupon.action === 'redeemed') lines.push(`${account.name}:兑了 ¥${coupon.note.replace('¥', '')} 支付红包(剩 ${coupon.after.beans} 豆)${expiryNote}`)
-        else if (coupon.action === 'unconfirmed') lines.push(`${account.name}:兑换结果未确认,请看截图 ${coupon.shot}`)
-        else if (coupon.action === 'not-affordable') lines.push(`${account.name}:红包 ${coupon.note},豆不够${expiryNote}`)
-        else lines.push(`${account.name}:红包 ${coupon.held} 张${coupon.held ? '(已达上限)' : '(无)'} · 豆 ${coupon.beans}${expiryNote}`)
+        lines.push(`        红包 ${couponLine(coupon)}`)
+        if (coupon.action === 'status-failed') hardFail += 1
       } catch (error) {
-        lines.push(`${account.name}:红包检查失败 ${error?.message ?? error}`)
+        lines.push(`        红包检查失败 ${error?.message ?? error}`)
         logLine(out.log, `${account.id} 红包出错:${error?.stack ?? error}`)
         hardFail += 1
       }
