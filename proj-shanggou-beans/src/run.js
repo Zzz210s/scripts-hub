@@ -52,7 +52,9 @@ const couponLine = (coupon) => {
     ? ` · ${coupon.warnDays} 天后到期` : ''
   switch (coupon.action) {
     case 'redeemed': return `兑了 ${coupon.note} 支付红包,剩 ${coupon.after?.beans ?? '?'} 豆${expiry}`
-    case 'quota-used': return `持有 ${held} 张 · 今天额度已用,明日再来${expiry}`
+    case 'blocked-risk': return `持有 ${held} 张 · 兑换被风控拦下(滑块验证),本次没兑${expiry}`
+    // 说人话:接口确实回了 1006,但账上没券、豆也没减,所以不写成「额度已用」这种结论
+    case 'rejected-1006': return `持有 ${held} 张 · 兑换被拒(接口说"今日已兑换过",但豆没扣、也没见券)${expiry}`
     case 'none-available': return `持有 ${held} 张 · 货架上暂时没有支付红包(豆 ${beans})${expiry}`
     case 'not-affordable': return `持有 ${held} 张 · 买不起(${coupon.note},豆 ${beans})${expiry}`
     case 'attempts-exhausted': return `持有 ${held} 张 · 今天已试过 ${coupon.note ?? ''},不再兑(豆 ${beans})${expiry}`
@@ -124,7 +126,7 @@ export async function run(options = {}) {
       try {
         const coupon = await couponStep(config, account, day, state, out)
         const key = `${account.id}:exchange`
-        if (['redeemed', 'unconfirmed', 'none-available', 'not-affordable'].includes(coupon.action)) {
+        if (['redeemed', 'unconfirmed', 'none-available', 'not-affordable', 'blocked-risk'].includes(coupon.action)) {
           dayRecord(state, day)[key] = (dayRecord(state, day)[key] ?? 0) + 1
           saveState(config.stateDir, state)
         }

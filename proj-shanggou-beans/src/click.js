@@ -54,10 +54,13 @@ export async function redeem(cdp, target) {
   // 兑换结果只能看接口回话:豆数与持有数都要等异步刷新,而且「今日已兑换过」这种拒绝
   // 既不扣豆也不发券(实测 2026-12-02),光看数字会误判成「点没生效」。
   const acts = new Map()
+  let punish = false
   cdp.onEvent = (method, params) => {
-    if (method === 'Network.responseReceived' && /langrisser\.act/.test(params.response.url)) {
-      acts.set(params.requestId, params.response.status)
-    }
+    if (method !== 'Network.responseReceived') return
+    const url = params.response.url
+    if (/langrisser\.act/.test(url)) acts.set(params.requestId, params.response.status)
+    // 风控惩罚页:punishTextFetch / newslidecaptcha 一出现,页面就变成「出错了」,点什么都白点
+    if (/_____tmd_____\/(punish|newslidecaptcha)/.test(url)) punish = true
   }
 
   // 列表里的坐标是文档坐标:不先滚到视口中央,点下去会落在屏幕外
@@ -97,6 +100,8 @@ export async function redeem(cdp, target) {
     await sleep(5000)
   }
   await sleep(3000)
+
+  if (punish) return { ok: false, step: 'punish', msgInfo: '页面被风控惩罚(滑块验证)', msgCode: null }
 
   let answer = null
   for (const [id] of acts) {

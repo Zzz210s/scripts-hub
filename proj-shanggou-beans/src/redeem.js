@@ -64,11 +64,13 @@ export async function couponStep(config, account, day, state, out) {
     const after = await readStatus(jar)
     const ok = result.ok || after.held > status.held
     // 1006 = 今日已兑换过:不重试,今天到此为止(这个拒绝不扣豆也不发券)
+    // 1006 说是「今日已兑换过」,但账上没券、豆也没减 —— 不能据此断言是额度问题
     const quotaUsed = result.msgCode === '1006'
+    const blockedRisk = result.step === 'punish'
     logLine(out.log, `${account.id} 兑换 ${JSON.stringify({ target: target.beans, result, heldAfter: after.held, beansAfter: after.beans, ok, quotaUsed })}`)
     return {
       ...summary,
-      action: ok ? 'redeemed' : quotaUsed ? 'quota-used' : 'failed',
+      action: ok ? 'redeemed' : blockedRisk ? 'blocked-risk' : quotaUsed ? 'rejected-1006' : 'failed',
       note: `¥${target.amount}`,
       beans: target.beans,
       msg: result.msgInfo ?? '',
