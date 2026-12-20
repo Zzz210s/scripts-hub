@@ -626,7 +626,7 @@ run-lib.sh      93 行:rp_prepare / rp_run_container / rp_report / run_program
 ## 17. 微软积分兑换商城补货监测(独立 timer,2026-12-20 加)
 
 跟随三件商品:肯德基消费券、天猫超市礼品卡、沃尔玛礼品卡(同款各面额一起看)。
-**缺货 → 有货**就推一条企业微信;首次运行只记基线,不推送。
+**缺货 → 有货且当前积分够兑**才推一条企业微信;补货但积分不够兑或余额未知只更新状态不推送;首次运行只记基线,不推送。
 
 | 项 | 取值 |
 | --- | --- |
@@ -639,8 +639,8 @@ run-lib.sh      93 行:rp_prepare / rp_run_container / rp_report / run_program
 - 判定口径:商品对象里 `isDisabled` 为 true 表示缺货(页面同时显示「太受欢迎了,我们正在补货!」);
   写成 `"$undefined"`、false 或缺省都算有货。只带 bing / microsoft / live 域的 cookie ——
   把 storage_state 的全量 cookie 一起带上会被服务端 400。
-- 文案:标题四段式 `微软积分 · 兑换补货 · <北京时间> · 补货提醒`;每件一行
-  `<名称> · <价格> 分 · 够兑|差 X 分`,下一行是兑换链接;余额已知时末行 `当前积分 X 分`。
+- 文案:标题四段式 `微软积分 · 兑换补货 · <北京时间> · 补货提醒`;仅列可兑换且有货的补货商品,
+  每件一行 `<名称> · <价格> 分 · 够兑`,下一行是兑换链接;末行 `当前积分 X 分`。
 - 读不到目录(会话失效 / 接口 4xx):每天最多推一条 `需要你处理`,同一天不重复。
 - 手动:`rewards/restock.sh`(真跑一次)、`rewards/restock.sh --dry`(只抓取预览,不发送、不写状态)。
   部署:`sudo cp scripts/linux/systemd/rewards-restock.{service,timer} /etc/systemd/system/`

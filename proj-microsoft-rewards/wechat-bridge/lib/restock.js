@@ -65,6 +65,12 @@ export function findRestocks(prevItems, curItems) {
     return curItems.filter(item => item.inStock && prev.get(item.id)?.inStock !== true)
 }
 
+/** 可兑换且有货:有货且余额明确够付。余额未知不算可兑换。 */
+export function filterRedeemable(items, balance) {
+    if (!Number.isFinite(balance)) return []
+    return items.filter(item => item.inStock === true && balance >= item.price)
+}
+
 const NUMBER = new Intl.NumberFormat('en-US')
 
 /** 用北京时间输出 'YYYY-MM-DD HH:MM'(宿主时区是什么都不影响)。 */

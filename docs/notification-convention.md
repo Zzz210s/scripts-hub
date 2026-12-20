@@ -56,7 +56,7 @@ https://rewards.bing.com/redeem/sku/000899036006
 当前积分 19,618 分
 ```
 
-- 只在**真补货**时发;没有新补货 / 首次基线都不发。
+- 只在**真补货且当前积分够兑**时发;补货但积分不够兑或余额未知不发;没有新补货 / 首次基线都不发。
 - 读不到目录归 `action`(「微软积分 · 兑换补货 · 日期 · 需要你处理」),每天最多一条。
 - 实现:`proj-microsoft-rewards/wechat-bridge/{restock.js,lib/restock*.js}`,部署与口径见 `docker-deployment.md` 第 17 节。
 

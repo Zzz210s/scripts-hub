@@ -52,21 +52,40 @@ test('首次运行:只记基线不推送,落盘商品与余额', async () => {
     assert.ok(calls.logs.some(line => line.includes('首次运行:只记基线')))
 })
 
-test('补货:上次缺货这次有货就推一条,文案带标题/价格/链接/够兑,并把新状态落盘', async () => {
+test('补货且可兑换:只推余额够兑的那件,新状态两件都落盘', async () => {
     const prev = { items: [KFC_OUT], balance: 19618 }
     const { calls, run } = harness({ prev, scan: { items: [KFC_IN, TMALL200_IN], balance: 19618 } })
     const result = await run()
     assert.equal(result.notified, true)
     assert.deepEqual(result.restocks.map(i => i.id), ['000899036006', '000899036018'])
+    assert.deepEqual(result.redeemable.map(i => i.id), ['000899036006'])
     assert.equal(calls.broadcasts.length, 1)
     const text = calls.broadcasts[0]
     assert.match(text, /^微软积分 · 兑换补货 · 2026-12-20 19:45 · 补货提醒\n\n/)
     assert.match(text, /肯德基消费券 100元 · 19,305 分 · 够兑\nhttps:\/\/rewards\.bing\.com\/redeem\/sku\/000899036006/)
-    assert.match(text, /天猫超市礼品卡 200元 · 38,610 分 · 差 18,992 分/)
+    assert.doesNotMatch(text, /天猫超市|38,610/)
     assert.match(text, /当前积分 19,618 分$/)
     assert.doesNotMatch(text, /[()（）]/)
     assert.equal(calls.writes.length, 1)
     assert.deepEqual(calls.writes[0].items.map(i => i.inStock), [true, true])
+    assert.ok(calls.logs.includes('[RESTOCK] 补货 2 件:肯德基消费券 100元 · 天猫超市礼品卡 200元'))
+    assert.ok(calls.logs.includes('[RESTOCK] 可兑换且有货 1 件:肯德基消费券 100元'))
+})
+
+test('补货但积分不够兑或余额未知:不推送,仍更新状态,不会反复提醒', async () => {
+    for (const balance of [19000, null, undefined]) {
+        const prev = { items: [KFC_OUT], balance: 99999 }
+        const { calls, run } = harness({ prev, scan: { items: [KFC_IN], balance } })
+        const result = await run()
+        assert.equal(result.ok, true)
+        assert.equal(result.notified, false)
+        assert.equal(result.restocks.length, 1)
+        assert.deepEqual(result.redeemable, [])
+        assert.equal(calls.broadcasts.length, 0)
+        assert.equal(calls.writes.length, 1)
+        assert.equal(calls.writes[0].items[0].inStock, true)
+        assert.ok(calls.logs.includes('[RESTOCK] 补货商品积分不够兑或余额未知:不推送'))
+    }
 })
 
 test('没有新补货:不推送,但仍更新状态', async () => {
@@ -152,4 +171,5 @@ test('日志:每件商品一行状态,补货时记明细', async () => {
     assert.ok(calls.logs.includes('[RESTOCK] 有货 · 000899036006 · 肯德基消费券 100元 · 19305 分'))
     assert.ok(calls.logs.includes('[RESTOCK] 有货 · 000899036018 · 天猫超市礼品卡 200元 · 38610 分'))
     assert.ok(calls.logs.some(line => line.includes('补货 2 件:肯德基消费券 100元 · 天猫超市礼品卡 200元')))
+    assert.ok(calls.logs.includes('[RESTOCK] 可兑换且有货 1 件:肯德基消费券 100元'))
 })

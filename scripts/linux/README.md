@@ -158,7 +158,7 @@ suite-check backup       # 备份盘点(--dry-run,不推任何东西)
 
 `rewards-restock.timer` 每 30 分钟(raw :05 / :35)调 `rewards/restock.sh`,由宿主 node 直跑 `rewards/wechat-bridge/restock.js`:
 读 `sessions/sessions.db` 的桌面端会话,抓兑换目录与关注商品(肯德基 / 天猫超市 / 沃尔玛礼品卡)的 SKU 页,
-**缺货 → 有货**推企业微信。首次运行只记基线。状态在 `wechat-bridge/data/restock.json`,日志 `rewards/logs/restock.log`。
+**缺货 → 有货且当前积分够兑**才推企业微信。首次运行只记基线。状态在 `wechat-bridge/data/restock.json`,日志 `rewards/logs/restock.log`。
 
 ```bash
 # 手动一次(真实抓取;不补货则不推送)

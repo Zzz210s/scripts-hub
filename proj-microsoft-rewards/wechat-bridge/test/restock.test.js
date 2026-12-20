@@ -8,6 +8,7 @@ import {
     buildRestockMessage,
     extractBalance,
     extractItems,
+    filterRedeemable,
     findRestocks,
     matchesWatch
 } from '../lib/restock.js'
@@ -79,6 +80,20 @@ test('补货判定:缺货→有货才算;一直有货 / 变缺货 / 首次都不
         { id: '000899036006', title: '肯德基消费券', fullTitle: '肯德基消费券 100元', price: 19305, href: 'https://rewards.bing.com/redeem/sku/000899036006', inStock: true }
     ])
     assert.equal(restored.length, 1)
+})
+
+test('可兑换筛选:有货且余额够才留;余额未知、差一分、缺货都不留', () => {
+    const items = [
+        { id: '1', price: 19305, inStock: true },
+        { id: '2', price: 38610, inStock: true },
+        { id: '3', price: 1, inStock: false }
+    ]
+    assert.deepEqual(filterRedeemable(items, 19618).map(i => i.id), ['1'])
+    assert.deepEqual(filterRedeemable(items, 19305).map(i => i.id), ['1'])
+    assert.deepEqual(filterRedeemable(items, 19304), [])
+    assert.deepEqual(filterRedeemable(items, null), [])
+    assert.deepEqual(filterRedeemable(items, undefined), [])
+    assert.deepEqual(filterRedeemable(items, 38610).map(i => i.id), ['1', '2'])
 })
 
 test('补货文案:北京时间标题 + 每件标题价格与链接 + 余额够/差', () => {
