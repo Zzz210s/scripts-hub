@@ -153,3 +153,21 @@ suite-check backup       # 备份盘点(--dry-run,不推任何东西)
 服务器侧的备份清单是 `config/backup.server.json`(`config/backup.json` 的 sets 是 Windows 本机路径)。
 2026-10-05 首次跑就抓到两件真事:① `scripts/linux/weread/deploy/demo-notify.mjs` 里写着真实账号昵称(已脱敏);
 ② `/etc/systemd/system/` 里的 unit 比仓库权威版旧(已重装)。
+
+## 微软积分兑换商城补货监测(独立 timer)
+
+`rewards-restock.timer` 每 30 分钟(raw :05 / :35)调 `rewards/restock.sh`,由宿主 node 直跑 `rewards/wechat-bridge/restock.js`:
+读 `sessions/sessions.db` 的桌面端会话,抓兑换目录与关注商品(肯德基 / 天猫超市 / 沃尔玛礼品卡)的 SKU 页,
+**缺货 → 有货**推企业微信。首次运行只记基线。状态在 `wechat-bridge/data/restock.json`,日志 `rewards/logs/restock.log`。
+
+```bash
+# 手动一次(真实抓取;不补货则不推送)
+/srv/apps/automation/rewards/restock.sh
+# 只预览(不发送、不写状态)
+/srv/apps/automation/rewards/restock.sh --dry
+# 看最近一次结果
+tail -n 12 /srv/apps/automation/rewards/logs/restock.log
+# 启用 / 核对
+sudo systemctl enable --now rewards-restock.timer
+systemctl list-timers rewards-restock.timer
+```

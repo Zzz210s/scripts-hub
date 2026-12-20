@@ -558,7 +558,7 @@ run-lib.sh      93 行:rp_prepare / rp_run_container / rp_report / run_program
 ## 15. 启动控制:只有一个文件
 
 所有容器的启停判断都收进 `scripts/linux/runner.sh`(服务器上是 `/srv/apps/automation/runner.sh`),
-systemd 只剩一个定时器 `automation-runner.timer`,每 30 分钟问它一次。
+容器程序的启动控制只剩一个定时器 `automation-runner.timer`,每 30 分钟问它一次(另有不进容器的辅助 timer,如第 17 节的 `rewards-restock.timer`)。
 
 - **改程序看表**:文件顶部的 `PROGRAMS` 数组一行一个程序,字段依次是
   `id | 显示名 | compose 服务 | 类别 | 钟点 | 星期 | 看门狗分钟 | 启用 | 一天几次`。
@@ -622,3 +622,28 @@ systemd 只剩一个定时器 `automation-runner.timer`,每 30 分钟问它一�
 云游戏签到要另配 `x-rpc-combo_token`(云原神从 <https://ys.mihoyo.com/cloud/#/> 的
 `wallet/wallet/get` 请求头里取;云绝区零无网页版,只能抓包),写在 `accounts[].cloud_games.tokens`,
 并把 `features.cloud_game_checkin` 打开、`cloud_games.enabled` 列出具体游戏。
+
+## 17. 微软积分兑换商城补货监测(独立 timer,2026-12-20 加)
+
+跟随三件商品:肯德基消费券、天猫超市礼品卡、沃尔玛礼品卡(同款各面额一起看)。
+**缺货 → 有货**就推一条企业微信;首次运行只记基线,不推送。
+
+| 项 | 取值 |
+| --- | --- |
+| 调度 | `rewards-restock.timer`,每 30 分钟的第 05 / 35 分(`Persistent=true`,错开 runner 的整点/半点 tick) |
+| 执行 | `rewards/restock.sh` → 宿主 `node rewards/wechat-bridge/restock.js`(不进容器) |
+| 数据源 | `rewards/sessions/sessions.db` 的桌面端登录会话;抓 `rewards.bing.com/redeem/cn/shop` 与关注商品的 SKU 页 |
+| 状态 | `rewards/wechat-bridge/data/restock.json`(基线、余额、商品有/缺货、失败提醒日) |
+| 日志 | `rewards/logs/restock.log`(超 1 MB 留 `.1`),锁 `state/rewards-restock.flock` |
+
+- 判定口径:商品对象里 `isDisabled` 为 true 表示缺货(页面同时显示「太受欢迎了,我们正在补货!」);
+  写成 `"$undefined"`、false 或缺省都算有货。只带 bing / microsoft / live 域的 cookie ——
+  把 storage_state 的全量 cookie 一起带上会被服务端 400。
+- 文案:标题四段式 `微软积分 · 兑换补货 · <北京时间> · 补货提醒`;每件一行
+  `<名称> · <价格> 分 · 够兑|差 X 分`,下一行是兑换链接;余额已知时末行 `当前积分 X 分`。
+- 读不到目录(会话失效 / 接口 4xx):每天最多推一条 `需要你处理`,同一天不重复。
+- 手动:`rewards/restock.sh`(真跑一次)、`rewards/restock.sh --dry`(只抓取预览,不发送、不写状态)。
+  部署:`sudo cp scripts/linux/systemd/rewards-restock.{service,timer} /etc/systemd/system/`
+  → `sudo systemctl daemon-reload` → `sudo systemctl enable --now rewards-restock.timer`。
+- 注意:第 15 节「systemd 只剩一个定时器」指**容器程序**的启动控制;这个监测不进 `PROGRAMS` 表,
+  因为它要每 30 分钟都跑,而 `runner.sh` 的 daily 任务会占住一个 tick 数小时。

@@ -1,0 +1,14 @@
+[Unit]
+Description=微软积分兑换商城补货监测(肯德基 / 天猫超市 / 沃尔玛礼品卡)
+Documentation=https://github.com/Zzz210s/scripts-hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/apps/automation
+EnvironmentFile=-/srv/apps/automation/suite.env
+ExecStart=/srv/apps/automation/rewards/restock.sh
+TimeoutStartSec=120
+Nice=10

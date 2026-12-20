@@ -1,0 +1,13 @@
+[Unit]
+Description=每 30 分钟检查一次微软积分兑换商城补货(缺货 → 有货推企业微信)
+
+[Timer]
+# 避开 runner.sh 的整点/半点 tick(08:00 / 08:30 …),错开 5 分钟
+OnCalendar=*-*-* *:05,35:00
+# 机器重启/停机期间错过的那一次,开机后补跑
+Persistent=true
+AccuracySec=1min
+Unit=rewards-restock.service
+
+[Install]
+WantedBy=timers.target
